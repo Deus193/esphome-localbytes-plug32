@@ -203,7 +203,7 @@ binary_sensor:
     on_click:
       - if:
           condition:
-            switch.is_off: button_lock
+            switch.is_on: button_control
           then:
             - switch.toggle: relay
 
@@ -228,12 +228,12 @@ switch:
       output.turn_off: relay_led
 
   - platform: template
-    name: "Button Lock"
-    id: button_lock
-    icon: "mdi:lock"
+    name: "Button Control"
+    id: button_control
+    icon: "mdi:gesture-tap-button"
     entity_category: config
     optimistic: true
-    restore_mode: RESTORE_DEFAULT_OFF
+    restore_mode: RESTORE_DEFAULT_ON
     web_server:
       sorting_group_id: group_power
 
