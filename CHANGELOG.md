@@ -2,6 +2,7 @@
 
 ### Added
 - Factory Reset / Resets Required: Ensure factory reset will trigger on 7 cycles.
+- Power On State: Users can, at runtime, change the plugs default power state.
 
 ## [0.1.1](https://github.com/LocalBytes/esphome-localbytes-plug32/compare/v0.1.0...v0.1.1) (2026-11-25)
 
