@@ -1,5 +1,8 @@
 ## [Unreleased](https://github.com/LocalBytes/esphome-localbytes-plug32/compare/v0.1.1...main)
 
+### Added
+- Factory Reset / Resets Required: Ensure factory reset will trigger on 7 cycles.
+
 ## [0.1.1](https://github.com/LocalBytes/esphome-localbytes-plug32/compare/v0.1.0...v0.1.1) (2026-11-25)
 
 ### Added

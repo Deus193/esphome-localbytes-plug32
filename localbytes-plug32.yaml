@@ -31,6 +31,7 @@ external_components:
     components: [hlw8032]
 
 factory_reset:
+  resets_required: 7
 
 web_server:
   version: 3
