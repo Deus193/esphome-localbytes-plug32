@@ -12,7 +12,7 @@ esphome:
   name_add_mac_suffix: true
   project:
     name: localbytes.plug32
-    version: "0.1.1"
+    version: "0.2.0"
 
 esp32:
   variant: esp32c3

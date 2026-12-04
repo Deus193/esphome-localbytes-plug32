@@ -1,8 +1,10 @@
-## [Unreleased](https://github.com/LocalBytes/esphome-localbytes-plug32/compare/v0.1.1...main)
+## [0.2.0](https://github.com/LocalBytes/esphome-localbytes-plug32/compare/v0.1.1...v0.2.0) (2026-12-04)
 
 ### Added
 - Factory Reset / Resets Required: Ensure factory reset will trigger on 7 cycles.
-- Power On State: Users can, at runtime, change the plugs default power state.
+- Power On State: Users can now change the plug's default power state, without recompiling.
+- Button Control: Optionally allow the toggling of the relay when the button is pressed.
+  Previously, pressing the button would always cause a toggle, this allows you to disable that behaviour.
 
 ### Changed
 - Patched `hlw8032` component now starts from ESPHome's `dev` branch, bringing in upstream frame parser fix (a 0x5A byte in the data no longer restarts a frame), its 50 mA current floor and its power factor clamp.
@@ -15,7 +17,6 @@
 
 ### Removed
 - `hlw8032` options `power_factor_tolerance` and `min_current`. Replaced by upstream clamp and 50 mA floor.
-
 
 ## [0.1.1](https://github.com/LocalBytes/esphome-localbytes-plug32/compare/v0.1.0...v0.1.1) (2026-11-25)
 
