@@ -5,8 +5,17 @@
 - Power On State: Users can, at runtime, change the plugs default power state.
 
 ### Changed
+- Patched `hlw8032` component now starts from ESPHome's `dev` branch, bringing in upstream frame parser fix (a 0x5A byte in the data no longer restarts a frame), its 50 mA current floor and its power factor clamp.
+  - Current, apparent power and power factor are only published when the chip refreshes its current register (about every 2 s).
+    The power register refreshes far more often, so pairing it with an older current reading gave power factors of 1.5 to 2.7 when a load switched or changed.
+  - A power overflow in the state register is read from its own bit, as the datasheet describes, so other state values no longer zero a valid power reading.
+  - A state register overflow logs a one-line warning once per run, with the details at debug whenever the register changes, and a `Cleared:` line when it ends.
 - Voltage Divider is limited to 1.5 to 2.5 (was 1.0 to 4.0).
 - Web page groups now match Home Assistant's device page (Sensor and Control, Configuration, Diagnostic), using each entity's category instead of custom groups.
+
+### Removed
+- `hlw8032` options `power_factor_tolerance` and `min_current`. Replaced by upstream clamp and 50 mA floor.
+
 
 ## [0.1.1](https://github.com/LocalBytes/esphome-localbytes-plug32/compare/v0.1.0...v0.1.1) (2026-11-25)
 

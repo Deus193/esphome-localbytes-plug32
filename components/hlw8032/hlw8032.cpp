@@ -1,20 +1,22 @@
 #include "hlw8032.h"
+#include "esphome/core/helpers.h"
 #include "esphome/core/log.h"
 #include <cinttypes>
+#include <cstring>
 
 namespace esphome::hlw8032 {
 
 ESPHOME_LOG_TAG(TAG, "hlw8032");
 
-static constexpr uint8_t STATE_REG_OFFSET = 0;
-static constexpr uint8_t VOLTAGE_PARAM_OFFSET = 2;
-static constexpr uint8_t VOLTAGE_REG_OFFSET = 5;
-static constexpr uint8_t CURRENT_PARAM_OFFSET = 8;
-static constexpr uint8_t CURRENT_REG_OFFSET = 11;
-static constexpr uint8_t POWER_PARAM_OFFSET = 14;
-static constexpr uint8_t POWER_REG_OFFSET = 17;
-static constexpr uint8_t DATA_UPDATE_REG_OFFSET = 20;
-static constexpr uint8_t CHECKSUM_REG_OFFSET = 23;
+// Offsets in a frame, which starts at the check byte; the state register is the byte before it
+static constexpr uint8_t VOLTAGE_PARAM_OFFSET = 1;
+static constexpr uint8_t VOLTAGE_REG_OFFSET = 4;
+static constexpr uint8_t CURRENT_PARAM_OFFSET = 7;
+static constexpr uint8_t CURRENT_REG_OFFSET = 10;
+static constexpr uint8_t POWER_PARAM_OFFSET = 13;
+static constexpr uint8_t POWER_REG_OFFSET = 16;
+static constexpr uint8_t DATA_UPDATE_REG_OFFSET = 19;
+static constexpr uint8_t CHECKSUM_REG_OFFSET = 22;
 static constexpr uint8_t PARAM_REG_USABLE_BIT = (1 << 0);
 static constexpr uint8_t POWER_OVERFLOW_BIT = (1 << 1);
 static constexpr uint8_t CURRENT_OVERFLOW_BIT = (1 << 2);
@@ -22,64 +24,63 @@ static constexpr uint8_t VOLTAGE_OVERFLOW_BIT = (1 << 3);
 static constexpr uint8_t HAVE_POWER_BIT = (1 << 4);
 static constexpr uint8_t HAVE_CURRENT_BIT = (1 << 5);
 static constexpr uint8_t HAVE_VOLTAGE_BIT = (1 << 6);
-static constexpr uint8_t CHECK_REG = 0x5A;
 static constexpr uint8_t STATE_REG_CORRECTION_FUNC_NORMAL = 0x55;
 static constexpr uint8_t STATE_REG_CORRECTION_FUNC_FAIL = 0xAA;
 static constexpr uint8_t STATE_REG_CORRECTION_MASK = 0xF0;
 static constexpr uint8_t STATE_REG_OVERFLOW_MASK = 0xF;
-static constexpr uint8_t PACKET_LENGTH = 24;
+// Datasheet: the smallest current the chip measures
+static constexpr float MIN_CURRENT_A = 0.05f;
+
+static bool is_state_reg(uint8_t state_reg) {
+  return state_reg == STATE_REG_CORRECTION_FUNC_NORMAL || state_reg == STATE_REG_CORRECTION_FUNC_FAIL ||
+         (state_reg & STATE_REG_CORRECTION_MASK) == STATE_REG_CORRECTION_MASK;
+}
+
+static uint32_t read_uint24(const uint8_t *frame, uint8_t offset) {
+  return encode_uint24(frame[offset], frame[offset + 1], frame[offset + 2]);
+}
 
 void HLW8032Component::loop() {
-  this->read_available([this](uint8_t data) {
-    if (!this->header_found_) {
-      if ((data == STATE_REG_CORRECTION_FUNC_NORMAL) || (data == STATE_REG_CORRECTION_FUNC_FAIL) ||
-          (data & STATE_REG_CORRECTION_MASK) == STATE_REG_CORRECTION_MASK) {
-        this->header_found_ = true;
-        this->raw_data_[0] = data;
-      }
-    } else if (data == CHECK_REG) {
-      this->raw_data_[1] = data;
-      this->raw_data_index_ = 2;
-      this->check_ = 0;
-    } else if (this->raw_data_index_ >= 2 && this->raw_data_index_ < PACKET_LENGTH) {
-      this->raw_data_[this->raw_data_index_++] = data;
-      if (this->raw_data_index_ < PACKET_LENGTH) {
-        this->check_ += data;
-      } else if (this->raw_data_index_ == PACKET_LENGTH) {
-        if (this->check_ == this->raw_data_[CHECKSUM_REG_OFFSET]) {
-          this->parse_data_();
-        } else {
-          ESP_LOGW(TAG, "Invalid checksum: 0x%02X != 0x%02X", this->check_, this->raw_data_[CHECKSUM_REG_OFFSET]);
-        }
-        this->raw_data_index_ = 0;
-        this->header_found_ = false;
-        memset(this->raw_data_, 0, PACKET_LENGTH);
-      }
+  this->read_available([this](uint8_t c) {
+    const uint8_t *frame = this->reader_.feed(c);
+    const uint8_t prev = this->prev_byte_;
+    this->prev_byte_ = c;
+    if (frame == nullptr) {
+      if (this->reader_.length() == 1)
+        this->state_reg_ = prev;
+      return;
     }
+    if (is_state_reg(this->state_reg_)) {
+      const uint8_t check = sum_bytes(frame + 1, CHECKSUM_REG_OFFSET - 1);
+      if (check == frame[CHECKSUM_REG_OFFSET]) {
+        this->parse_data_(this->state_reg_, frame);
+        // The checksum must not stand in for the next frame's state register if that byte is lost
+        this->prev_byte_ = 0;
+        return;
+      }
+      ESP_LOGW(TAG, "Invalid checksum: 0x%02X != 0x%02X", check, frame[CHECKSUM_REG_OFFSET]);
+    }
+    // The check byte may have been data: resync() realigns on the next one; the state register precedes it
+    if (const auto *next = static_cast<const uint8_t *>(memchr(frame + 1, CHECK_REG, FRAME_SIZE - 1)))
+      this->state_reg_ = next[-1];
+    this->reader_.resync();
   });
 }
 
-uint32_t HLW8032Component::read_uint24_(uint8_t offset) {
-  return encode_uint24(this->raw_data_[offset], this->raw_data_[offset + 1], this->raw_data_[offset + 2]);
-}
-
-void HLW8032Component::parse_data_() {
-  // Parse header
-  uint8_t state_reg = this->raw_data_[STATE_REG_OFFSET];
-
+void HLW8032Component::parse_data_(uint8_t state_reg, const uint8_t *frame) {
   if (state_reg == STATE_REG_CORRECTION_FUNC_FAIL) {
     ESP_LOGE(TAG, "The chip's function of error correction fails.");
     return;
   }
 
   // Parse data frame
-  uint32_t voltage_parameter = this->read_uint24_(VOLTAGE_PARAM_OFFSET);
-  uint32_t voltage_reg = this->read_uint24_(VOLTAGE_REG_OFFSET);
-  uint32_t current_parameter = this->read_uint24_(CURRENT_PARAM_OFFSET);
-  uint32_t current_reg = this->read_uint24_(CURRENT_REG_OFFSET);
-  uint32_t power_parameter = this->read_uint24_(POWER_PARAM_OFFSET);
-  uint32_t power_reg = this->read_uint24_(POWER_REG_OFFSET);
-  uint8_t data_update_register = this->raw_data_[DATA_UPDATE_REG_OFFSET];
+  uint32_t voltage_parameter = read_uint24(frame, VOLTAGE_PARAM_OFFSET);
+  uint32_t voltage_reg = read_uint24(frame, VOLTAGE_REG_OFFSET);
+  uint32_t current_parameter = read_uint24(frame, CURRENT_PARAM_OFFSET);
+  uint32_t current_reg = read_uint24(frame, CURRENT_REG_OFFSET);
+  uint32_t power_parameter = read_uint24(frame, POWER_PARAM_OFFSET);
+  uint32_t power_reg = read_uint24(frame, POWER_REG_OFFSET);
+  uint8_t data_update_register = frame[DATA_UPDATE_REG_OFFSET];
 
   bool have_power = data_update_register & HAVE_POWER_BIT;
   bool have_current = data_update_register & HAVE_CURRENT_BIT;
@@ -88,8 +89,15 @@ void HLW8032Component::parse_data_() {
   bool power_cycle_exceeds_range = false;
   bool parameter_regs_usable = true;
 
+  const bool state_overflow =
+      (state_reg & STATE_REG_CORRECTION_MASK) == STATE_REG_CORRECTION_MASK && (state_reg & STATE_REG_OVERFLOW_MASK);
+  if (!state_overflow && this->overflow_state_reg_ != 0) {
+    ESP_LOGD(TAG, "Cleared: State REG overflow (0x%02X)", state_reg);
+    this->overflow_state_reg_ = 0;
+  }
+
   if ((state_reg & STATE_REG_CORRECTION_MASK) == STATE_REG_CORRECTION_MASK) {
-    if (state_reg & STATE_REG_OVERFLOW_MASK) {
+    if (state_overflow) {
       if (state_reg & VOLTAGE_OVERFLOW_BIT) {
         have_voltage = false;
       }
@@ -103,20 +111,28 @@ void HLW8032Component::parse_data_() {
         parameter_regs_usable = false;
       }
 
-      ESP_LOGW(TAG,
-               "Reports: (0x%02X)\n"
-               "  Voltage REG overflows: %s\n"
-               "  Current REG overflows: %s\n"
-               "  Power REG overflows: %s\n"
-               "  Voltage/Current/Power Parameter REGs not usable: %s\n",
-               state_reg, YESNO(!have_voltage), YESNO(!have_current), YESNO(!have_power),
-               YESNO(!parameter_regs_usable));
+      if (this->overflow_state_reg_ == 0) {
+        ESP_LOGW(TAG, "State REG overflow (0x%02X)", state_reg);
+      }
+      if (state_reg != this->overflow_state_reg_) {
+        ESP_LOGD(TAG,
+                 "  State REG: 0x%02X\n"
+                 "  Voltage REG overflows: %s\n"
+                 "  Current REG overflows: %s\n"
+                 "  Power REG overflows: %s\n"
+                 "  Voltage/Current/Power Parameter REGs not usable: %s",
+                 state_reg, YESNO(!have_voltage), YESNO(!have_current), YESNO(!have_power),
+                 YESNO(!parameter_regs_usable));
+        this->overflow_state_reg_ = state_reg;
+      } else {
+        ESP_LOGV(TAG, "State REG overflow (0x%02X)", state_reg);
+      }
 
       if (!parameter_regs_usable) {
         return;
       }
     }
-    power_cycle_exceeds_range = have_power;
+    power_cycle_exceeds_range = state_reg & POWER_OVERFLOW_BIT;
   }
 
   ESP_LOGVV(TAG,
@@ -142,29 +158,38 @@ void HLW8032Component::parse_data_() {
   }
   PUBLISH_STATE(this->power_sensor_, power);
 
+  // Below 50 mA the current register reads noise; gated on power like cse7766, so a low-PF load reads 0 A
+  const bool current_measurable = have_power && voltage > 1.0f && power > MIN_CURRENT_A * voltage;
+
+  // Power refreshes every PF pulse but current only every ~2 s, so publish current-derived values only
+  // when the current register changes, or once when the load drops below the floor
+  const bool current_refreshed = current_reg != this->last_current_reg_;
+  const bool dropped_below_floor = this->current_was_measurable_ && !current_measurable;
+  this->last_current_reg_ = current_reg;
+  this->current_was_measurable_ = current_measurable;
+  if (!current_refreshed && !dropped_below_floor) {
+    return;
+  }
+
   float current = 0.0f;
-  if (have_current && current_reg && voltage > 1.0f && power / voltage > this->min_current_) {
+  if (have_current && current_reg && current_measurable) {
     current = float(current_parameter) * current_multiplier / float(current_reg);
   }
   PUBLISH_STATE(this->current_sensor_, current);
 
   float pf = NAN;
   const float apparent_power = voltage * current;
-  if (have_voltage && have_current) {
-    if (have_power || power_cycle_exceeds_range) {
-      if (apparent_power > 0) {
-        pf = power / apparent_power;
-        if (pf > 1 && pf <= 1 + this->power_factor_tolerance_) {
-          pf = 1.0f;
-        }
-        if (pf < 0 || pf > 1) {
-          ESP_LOGD(TAG, "Impossible power factor: %.4f not in interval [0, 1]", pf);
-          pf = NAN;
-        }
-      } else if (apparent_power == 0 && power == 0) {
-        // No load, report ideal power factor
+  if (have_voltage && have_current && (have_power || power_cycle_exceeds_range)) {
+    if (apparent_power > 0) {
+      pf = power / apparent_power;
+      if (pf > 1) {
+        // Noise near the resolution limit pushes PF past 1 on most resistive-load frames
+        ESP_LOGV(TAG, "Power factor %.4f above 1, clamped", pf);
         pf = 1.0f;
       }
+    } else if (power == 0) {
+      // No load, report ideal power factor
+      pf = 1.0f;
     }
   }
   PUBLISH_STATE(this->apparent_power_sensor_, apparent_power);
@@ -175,11 +200,8 @@ void HLW8032Component::dump_config() {
   ESP_LOGCONFIG(TAG,
                 "Configuration:\n"
                 "  Current resistor: %.1f mΩ\n"
-                "  Voltage Divider: %.3f\n"
-                "  Power Factor Tolerance: %.1f%%\n"
-                "  Min Current: %.3f A",
-                this->current_resistor_ * 1000.0f, this->voltage_divider_, this->power_factor_tolerance_ * 100.0f,
-                this->min_current_);
+                "  Voltage Divider: %.3f",
+                this->current_resistor_ * 1000.0f, this->voltage_divider_);
   LOG_SENSOR("  ", "Voltage", this->voltage_sensor_);
   LOG_SENSOR("  ", "Current", this->current_sensor_);
   LOG_SENSOR("  ", "Power", this->power_sensor_);

@@ -22,9 +22,6 @@ from esphome.const import (
 )
 from esphome.types import ConfigType
 
-CONF_MIN_CURRENT = "min_current"
-CONF_POWER_FACTOR_TOLERANCE = "power_factor_tolerance"
-
 DEPENDENCIES = ["uart"]
 
 hlw8032_ns = cg.esphome_ns.namespace("hlw8032")
@@ -65,8 +62,6 @@ CONFIG_SCHEMA = (
             ),
             cv.Optional(CONF_CURRENT_RESISTOR, default=0.001): cv.resistance,
             cv.Optional(CONF_VOLTAGE_DIVIDER, default=1.720): cv.positive_float,
-            cv.Optional(CONF_POWER_FACTOR_TOLERANCE, default=0.05): cv.percentage,
-            cv.Optional(CONF_MIN_CURRENT, default=0.05): cv.current,
         }
     )
     .extend(uart.UART_DEVICE_SCHEMA)
@@ -89,5 +84,3 @@ async def to_code(config: ConfigType) -> None:
     await sensors(CONF_POWER_FACTOR, var.set_power_factor_sensor)
     cg.add(var.set_current_resistor(config[CONF_CURRENT_RESISTOR]))
     cg.add(var.set_voltage_divider(config[CONF_VOLTAGE_DIVIDER]))
-    cg.add(var.set_power_factor_tolerance(config[CONF_POWER_FACTOR_TOLERANCE]))
-    cg.add(var.set_min_current(config[CONF_MIN_CURRENT]))
