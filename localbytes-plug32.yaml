@@ -32,16 +32,6 @@ factory_reset:
 
 web_server:
   version: 3
-  sorting_groups:
-    - id: group_power
-      name: "Power"
-      sorting_weight: 10
-    - id: group_energy
-      name: "Energy"
-      sorting_weight: 20
-    - id: group_diagnostics
-      name: "Diagnostics"
-      sorting_weight: 30
 
 logger:
 
@@ -54,7 +44,7 @@ api:
     - esp32_ble_tracker.start_scan:
         continuous: true
   on_client_disconnected:
-    # Scanning on the C3's single core can upset WiFi, so only scan while Home Assistant is connected.
+    # Scanning on the C3's single core interferes with captive portal onboarding.
     - if:
         condition:
           not:
@@ -106,9 +96,10 @@ number:
     icon: "mdi:tune"
     entity_category: config
     web_server:
-      sorting_group_id: group_diagnostics
-    min_value: 1.0
-    max_value: 4.0
+      sorting_weight: 40
+    unit_of_measurement: "x"
+    min_value: 1.5
+    max_value: 2.5
     step: 0.001
     mode: box
     optimistic: true
@@ -122,9 +113,9 @@ number:
     id: current_resistor_number
     icon: "mdi:tune"
     entity_category: config
-    unit_of_measurement: "mΩ"
     web_server:
-      sorting_group_id: group_diagnostics
+      sorting_weight: 30
+    unit_of_measurement: "mΩ"
     min_value: 0.5
     max_value: 2.0
     step: 0.001
@@ -141,6 +132,8 @@ select:
     id: power_on_state
     icon: "mdi:power-settings"
     entity_category: config
+    web_server:
+      sorting_weight: 10
 
     setup_priority: 850 # Higher priority than the relay (800).
     options:
@@ -161,8 +154,6 @@ select:
     initial_option: *power_on_default
     optimistic: true
     restore_value: true
-    web_server:
-      sorting_group_id: group_power
     on_value:
       - lambda: |-
           using namespace esphome::switch_;
@@ -198,8 +189,6 @@ binary_sensor:
       mode: INPUT_PULLUP
       inverted: true
     name: "Button"
-    web_server:
-      sorting_group_id: group_power
     on_click:
       - if:
           condition:
@@ -209,19 +198,17 @@ binary_sensor:
 
   - platform: status
     name: "Server Status"
-    web_server:
-      sorting_group_id: group_diagnostics
 
 switch:
   - platform: gpio
-    name: ""
+    name: None
     icon: "mdi:${main_icon}"
     pin: GPIO6
     id: relay
     # Overridden at boot by the Power On State select.
     restore_mode: RESTORE_DEFAULT_OFF
     web_server:
-      sorting_group_id: group_power
+      sorting_weight: 10
     on_turn_on:
       output.turn_on: relay_led
     on_turn_off:
@@ -232,17 +219,15 @@ switch:
     id: button_control
     icon: "mdi:gesture-tap-button"
     entity_category: config
+    web_server:
+      sorting_weight: 20
     optimistic: true
     restore_mode: RESTORE_DEFAULT_ON
-    web_server:
-      sorting_group_id: group_power
 
 sensor:
   - platform: wifi_signal
     name: "WiFi Status"
     update_interval: 60s
-    web_server:
-      sorting_group_id: group_diagnostics
 
   - platform: hlw8032
     id: power_monitor
@@ -251,34 +236,24 @@ sensor:
     voltage:
       name: "Voltage"
       id: voltage
-      web_server:
-        sorting_group_id: group_energy
       filters:
         - throttle_average: ${throttle_average}
     current:
       name: "Current"
       id: current
-      web_server:
-        sorting_group_id: group_energy
       filters:
         - throttle_average: ${throttle_average}
     power:
       name: "Power"
       id: power
-      web_server:
-        sorting_group_id: group_energy
       filters:
         - throttle_average: ${throttle_average}
     apparent_power:
       name: "Power (Apparent)"
-      web_server:
-        sorting_group_id: group_energy
       filters:
         - throttle_average: ${throttle_average}
     power_factor:
       name: "Power Factor"
-      web_server:
-        sorting_group_id: group_energy
       filters:
         - throttle_average: ${throttle_average}
 
@@ -293,8 +268,6 @@ sensor:
     device_class: energy
     state_class: total_increasing
     accuracy_decimals: 1
-    web_server:
-      sorting_group_id: group_energy
 
   - platform: total_daily_energy
     name: "Energy (Daily)"
@@ -303,15 +276,11 @@ sensor:
     filters:
       - multiply: 0.001
     unit_of_measurement: kWh
-    web_server:
-      sorting_group_id: group_energy
 
   - platform: ntc
     sensor: resistance_sensor
     name: "Temperature"
     entity_category: diagnostic
-    web_server:
-      sorting_group_id: group_diagnostics
     calibration:
       b_constant: 3950
       reference_resistance: 100k
@@ -333,8 +302,8 @@ button:
   - platform: restart
     name: "Restart"
     web_server:
-      sorting_group_id: group_diagnostics
+      sorting_weight: 50
   - platform: factory_reset
     name: "Restart with Factory Default Settings"
     web_server:
-      sorting_group_id: group_diagnostics
+      sorting_weight: 60

@@ -4,6 +4,10 @@
 - Factory Reset / Resets Required: Ensure factory reset will trigger on 7 cycles.
 - Power On State: Users can, at runtime, change the plugs default power state.
 
+### Changed
+- Voltage Divider is limited to 1.5 to 2.5 (was 1.0 to 4.0).
+- Web page groups now match Home Assistant's device page (Sensor and Control, Configuration, Diagnostic), using each entity's category instead of custom groups.
+
 ## [0.1.1](https://github.com/LocalBytes/esphome-localbytes-plug32/compare/v0.1.0...v0.1.1) (2026-11-25)
 
 ### Added
