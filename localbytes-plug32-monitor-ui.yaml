@@ -3,6 +3,7 @@ substitutions:
   friendly_name: "LocalBytes Plug32"
   main_icon: "power-socket-uk"
 
+  firmware_version: "0.31.1"
   throttle_average: 5s
 
 esphome:
@@ -12,7 +13,7 @@ esphome:
   name_add_mac_suffix: false
   project:
     name: localbytes.plug32
-    version: "0.2.0"
+    version: "${firmware_version}"
 
 esp32:
   variant: esp32c3
@@ -388,7 +389,41 @@ script:
                     id(firmware_update_status).publish_state("Invalid release manifest");
                     return;
                   }
-                  id(firmware_update_status).publish_state(version == "0.31" ? "Up to date (0.31)" : "GitHub version: " + version + " (installed: 0.31)");
+                  // Numeric X.Y or X.Y.Z; reject malformed or oversized fields.
+                  auto parse_version = [](const std::string &s, uint32_t (&parts)[3]) -> bool {
+                    size_t index = 0;
+                    unsigned digits = 0;
+                    for (char c : s) {
+                      if (c == '.') {
+                        if (!digits || index >= 2) return false;
+                        ++index;
+                        digits = 0;
+                      } else if (c >= '0' && c <= '9') {
+                        if (++digits > 6) return false;
+                        parts[index] = parts[index] * 10 + (c - '0');
+                      } else return false;
+                    }
+                    return digits && index >= 1;
+                  };
+                  const std::string installed = "${firmware_version}";
+                  uint32_t remote[3] = {}, local[3] = {};
+                  if (!parse_version(version, remote) || !parse_version(installed, local)) {
+                    id(firmware_update_status).publish_state("Invalid firmware version");
+                    return;
+                  }
+                  int comparison = 0;
+                  for (size_t i = 0; i < 3; ++i) {
+                    if (remote[i] != local[i]) {
+                      comparison = remote[i] > local[i] ? 1 : -1;
+                      break;
+                    }
+                  }
+                  if (comparison > 0)
+                    id(firmware_update_status).publish_state("Update available: " + installed + " -> " + version);
+                  else if (comparison < 0)
+                    id(firmware_update_status).publish_state("Installed " + installed + " is newer than stable " + version);
+                  else
+                    id(firmware_update_status).publish_state("Up to date (" + installed + ")");
           on_error:
             then:
               - text_sensor.template.publish:
