@@ -5,7 +5,7 @@
 namespace plug32_auth {
 
 // The HTTP server must serialize accesses to this state.
-// Call expire() periodically even when no browser requests arrive.
+// Call Session::alive() periodically even when no browser requests arrive.
 inline constexpr std::string_view COOKIE_NAME = "plug32_session";
 
 inline int hex_digit(char c) {
@@ -64,15 +64,15 @@ inline bool read_cookie(std::string_view header, Session::Token &out) {
 
 class LoginThrottle {
  public:
-  static constexpr uint32_t RETRY_MS = 2000;
-  static constexpr uint32_t LOCKOUT_MS = 60000;
+  static constexpr uint64_t RETRY_MS = 2000;
+  static constexpr uint64_t LOCKOUT_MS = 60000;
   static constexpr uint8_t MAX_FAILURES = 5;
-  bool begin(uint32_t now) {
+  bool begin(uint64_t now) {
     if (failures_ >= MAX_FAILURES) {
-      if (uint32_t(now - last_) < LOCKOUT_MS) return false;
+      if (uint64_t(now - last_) < LOCKOUT_MS) return false;
       failures_ = 0;
     }
-    if (attempted_ && uint32_t(now - last_) < RETRY_MS) return false;
+    if (attempted_ && uint64_t(now - last_) < RETRY_MS) return false;
     attempted_ = true;
     last_ = now;
     return true;
@@ -84,7 +84,7 @@ class LoginThrottle {
  private:
   bool attempted_{false};
   uint8_t failures_{0};
-  uint32_t last_{0};
+  uint64_t last_{0};
 };
 
 } // namespace plug32_auth
