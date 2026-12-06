@@ -1,0 +1,104 @@
+name: Publish stable firmware manifest
+
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: plug32-stable-manifest
+  cancel-in-progress: false
+
+jobs:
+  publish-manifest:
+    if: github.repository == 'James00101110/esphome-localbytes-plug32' && (github.event_name == 'workflow_dispatch' || github.event.release.prerelease == false)
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Check out stable source
+        uses: actions/checkout@v4
+        with:
+          ref: main
+          fetch-depth: 0
+
+      - name: Validate latest published release and update manifest
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_REPOSITORY: ${{ github.repository }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import json
+          import os
+          import re
+          import subprocess
+          from pathlib import Path
+
+          def git(*args):
+              return subprocess.check_output(["git", *args], text=True).strip()
+
+          def version_key(version):
+              if not re.fullmatch(r"(?:0|[1-9][0-9]{0,5})\.(?:0|[1-9][0-9]{0,5})(?:\.(?:0|[1-9][0-9]{0,5}))?", version):
+                  raise SystemExit("Expected numeric version X.Y or X.Y.Z")
+              parts = tuple(map(int, version.split(".")))
+              return parts + (0,) * (3 - len(parts))
+
+          repo = os.environ["RELEASE_REPOSITORY"]
+          # Read GitHub's latest stable release, not a potentially stale event payload.
+          release = json.loads(subprocess.check_output(
+              ["gh", "api", f"repos/{repo}/releases/latest"], text=True))
+          if release.get("draft") or release.get("prerelease"):
+              raise SystemExit("Drafts and prereleases must not update the stable manifest")
+          tag = release["tag_name"]
+          if not tag.startswith("v"):
+              raise SystemExit("Release tag must start with v")
+          version = tag[1:]
+          new_key = version_key(version)
+          subprocess.run(["git", "fetch", "--no-tags", "origin",
+                          f"refs/tags/{tag}:refs/tags/{tag}"], check=True)
+          commit = git("rev-parse", f"refs/tags/{tag}^{{commit}}")
+          subprocess.run(["git", "merge-base", "--is-ancestor", commit, "HEAD"], check=True)
+
+          # Validate the source at the release tag, not uncommitted work.
+          source = git("show", f"{commit}:localbytes-plug32-monitor-ui.yaml")
+          declared = re.search(r'^  firmware_version:\s*["\']?([0-9.]+)["\']?\s*$', source, re.M)
+          legacy = re.search(r'version == "([0-9.]+)"', source)
+          installed = declared.group(1) if declared else legacy.group(1) if legacy else None
+          if installed != version:
+              raise SystemExit("Release tag does not match firmware version in tagged source")
+
+          path = Path("manifest.json")
+          old = json.loads(path.read_text(encoding="utf-8"))
+          if new_key < version_key(old["version"]):
+              raise SystemExit("Refusing to downgrade the advertised stable version")
+          manifest = {
+              "version": version,
+              "channel": "main",
+              "tag": tag,
+              "release_date": release["published_at"][:10],
+              "release_url": f"https://github.com/{repo}/releases/tag/{tag}",
+              "commit": commit,
+          }
+          data = json.dumps(manifest, indent=2) + "\n"
+          if len(data.encode("utf-8")) > 1024:
+              raise SystemExit("Manifest exceeds firmware response buffer")
+          path.write_text(data, encoding="utf-8")
+          PY
+
+      - name: Commit manifest only
+        shell: bash
+        run: |
+          set -euo pipefail
+          if git diff --quiet -- manifest.json; then
+            echo "Manifest already current"
+            exit 0
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -- manifest.json
+          git commit -m "Update stable firmware release manifest"
+          git push origin HEAD:refs/heads/main
