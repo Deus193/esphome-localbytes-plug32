@@ -45,7 +45,7 @@ logger:
 ota:
   - platform: esphome
     allow_partition_access: false
-    password: !secret plug32_ota_password
+    encryption:
 
 api:
   encryption:
