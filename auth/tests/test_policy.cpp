@@ -22,8 +22,15 @@ int main() {
   assert(!s.valid(token,200) && s.valid(next,200));
   s.revoke();
   assert(!s.valid(next,201));
-  auto wrap=s.issue(UINT32_MAX-100);
-  assert(s.valid(wrap,100));
+  auto long_uptime=s.issue(uint64_t(UINT32_MAX)-100);
+  auto generation=s.generation();
+  assert(s.valid(long_uptime,uint64_t(UINT32_MAX)+100));
+  assert(s.valid_generation(generation,uint64_t(UINT32_MAX)+100));
+  assert(!s.valid(long_uptime,uint64_t(UINT32_MAX)+Session::TTL_MS));
+  assert(!s.valid_generation(generation,uint64_t(UINT32_MAX)+Session::TTL_MS));
+  auto replacement=s.issue(uint64_t(UINT32_MAX)+Session::TTL_MS);
+  assert(!s.valid_generation(generation,uint64_t(UINT32_MAX)+Session::TTL_MS));
+  assert(s.valid(replacement,uint64_t(UINT32_MAX)+Session::TTL_MS));
   LoginThrottle gate;
   for (uint32_t i=0;i<5;++i) {
     assert(gate.begin(i*2000));
