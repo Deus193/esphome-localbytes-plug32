@@ -1,0 +1,345 @@
+substitutions:
+  name: "localbytes-plug32"
+  friendly_name: "LocalBytes Plug32"
+  main_icon: "power-socket-uk"
+
+  throttle_average: 5s
+
+esphome:
+  name: "${name}"
+  friendly_name: "${friendly_name}"
+  min_version: 2026.11.1
+  name_add_mac_suffix: true
+  project:
+    name: localbytes.plug32
+    version: "0.2.0"
+
+esp32:
+  variant: esp32c3
+  flash_frequency: 40MHz
+  framework:
+    type: esp-idf
+
+external_components:
+  - source:
+      type: local
+      path: components
+    components:
+     - hlw8032 # ESPHome@dev + components/hlw8032.patch
+
+web_server:
+  version: 3
+  js_url: ""
+  css_url: ""
+  js_include: web/dashboard.js
+  css_include: web/dashboard.css
+  log: false
+  auth:
+    username: !secret plug32_web_username
+    password: !secret plug32_web_password
+
+logger:
+
+ota:
+  - platform: esphome
+    allow_partition_access: false
+    password: !secret plug32_ota_password
+
+api:
+  encryption:
+    key: !secret plug32_api_key
+  reboot_timeout: 0s
+  on_client_connected:
+    - esp32_ble_tracker.start_scan:
+        continuous: true
+  on_client_disconnected:
+    # Scanning on the C3's single core interferes with captive portal onboarding.
+    - if:
+        condition:
+          not:
+            api.connected:
+              state_subscription_only: true
+        then:
+          - esp32_ble_tracker.stop_scan:
+
+improv_ble:
+  authorizer: button_sensor
+  status_indicator: wifi_led
+
+wifi:
+  reboot_timeout: 0s
+  ap:
+    password: !secret plug32_fallback_password
+  on_connect:
+    output.turn_on: wifi_led
+  on_disconnect:
+    output.turn_off: wifi_led
+
+network:
+  enable_ipv6: true
+
+captive_portal:
+
+time:
+  - platform: homeassistant
+  - platform: sntp
+
+esp32_ble_tracker:
+  scan_parameters:
+    continuous: false
+
+bluetooth_proxy:
+  active: true
+
+uart:
+  rx_pin: GPIO20
+  tx_pin: GPIO21
+  baud_rate: 4800
+  parity: EVEN
+
+number:
+  - platform: template
+    name: "Sampling Interval"
+    id: sampling_interval
+    entity_category: config
+    unit_of_measurement: "s"
+    min_value: 1
+    max_value: 60
+    step: 1
+    mode: box
+    optimistic: true
+    restore_value: true
+    initial_value: 5
+
+  - platform: template
+    name: "Voltage Divider"
+    id: voltage_divider_number
+    icon: "mdi:tune"
+    entity_category: config
+    web_server:
+      sorting_weight: 40
+    unit_of_measurement: "x"
+    min_value: 1.5
+    max_value: 2.5
+    step: 0.001
+    mode: box
+    optimistic: true
+    restore_value: true
+    initial_value: 2.0
+    on_value:
+      - lambda: id(power_monitor).set_voltage_divider(x);
+
+  - platform: template
+    name: "Current Resistor"
+    id: current_resistor_number
+    icon: "mdi:tune"
+    entity_category: config
+    web_server:
+      sorting_weight: 30
+    unit_of_measurement: "mΩ"
+    min_value: 0.5
+    max_value: 2.0
+    step: 0.001
+    mode: box
+    optimistic: true
+    restore_value: true
+    initial_value: 1.0
+    on_value:
+      - lambda: id(power_monitor).set_current_resistor(x / 1000.0f);
+
+output:
+  - platform: gpio
+    id: relay_led
+    pin:
+      number: GPIO18
+      inverted: true
+
+  - platform: gpio
+    id: wifi_led
+    pin:
+      number: GPIO10
+      inverted: true
+
+binary_sensor:
+  - platform: gpio
+    id: button_sensor
+    pin:
+      number: GPIO19
+      mode: INPUT_PULLUP
+      inverted: true
+    name: "Button"
+
+  - platform: status
+    name: "Server Status"
+
+switch:
+  - platform: gpio
+    pin: GPIO6
+    id: relay
+    internal: true
+    restore_mode: ALWAYS_ON
+    on_turn_on:
+      - output.turn_on: relay_led
+    on_turn_off:
+      - output.turn_off: relay_led
+      - switch.turn_on: relay
+
+sensor:
+  - platform: wifi_signal
+    name: "WiFi Status"
+    update_interval: 60s
+
+  - platform: hlw8032
+    id: power_monitor
+    voltage_divider: 2.0
+    current_resistor: 1mohm
+    voltage:
+      name: "Voltage"
+      id: voltage
+      filters:
+        - lambda: |-
+            static uint32_t start = 0;
+            static double sum = 0;
+            static uint32_t count = 0;
+            static bool initialized = false;
+            if (!std::isfinite(x)) return {};
+            const uint32_t now = millis();
+            if (!initialized) { initialized = true; start = now; return x; }
+            sum += x;
+            count++;
+            const float setting = id(sampling_interval).state;
+            const uint32_t period = (std::isfinite(setting) ? setting : 5.0f) * 1000;
+            if (uint32_t(now - start) < period) return {};
+            const float result = sum / count;
+            sum = 0; count = 0; start = now;
+            return result;
+    current:
+      name: "Current"
+      id: current
+      filters:
+        - lambda: |-
+            static uint32_t start = 0;
+            static double sum = 0;
+            static uint32_t count = 0;
+            static bool initialized = false;
+            if (!std::isfinite(x)) return {};
+            const uint32_t now = millis();
+            if (!initialized) { initialized = true; start = now; return x; }
+            sum += x;
+            count++;
+            const float setting = id(sampling_interval).state;
+            const uint32_t period = (std::isfinite(setting) ? setting : 5.0f) * 1000;
+            if (uint32_t(now - start) < period) return {};
+            const float result = sum / count;
+            sum = 0; count = 0; start = now;
+            return result;
+    power:
+      id: raw_power
+      internal: true
+    apparent_power:
+      name: "Power (Apparent)"
+      filters:
+        - lambda: |-
+            static uint32_t start = 0;
+            static double sum = 0;
+            static uint32_t count = 0;
+            static bool initialized = false;
+            if (!std::isfinite(x)) return {};
+            const uint32_t now = millis();
+            if (!initialized) { initialized = true; start = now; return x; }
+            sum += x;
+            count++;
+            const float setting = id(sampling_interval).state;
+            const uint32_t period = (std::isfinite(setting) ? setting : 5.0f) * 1000;
+            if (uint32_t(now - start) < period) return {};
+            const float result = sum / count;
+            sum = 0; count = 0; start = now;
+            return result;
+    power_factor:
+      name: "Power Factor"
+      filters:
+        - lambda: |-
+            static uint32_t start = 0;
+            static double sum = 0;
+            static uint32_t count = 0;
+            static bool initialized = false;
+            if (!std::isfinite(x)) return {};
+            const uint32_t now = millis();
+            if (!initialized) { initialized = true; start = now; return x; }
+            sum += x;
+            count++;
+            const float setting = id(sampling_interval).state;
+            const uint32_t period = (std::isfinite(setting) ? setting : 5.0f) * 1000;
+            if (uint32_t(now - start) < period) return {};
+            const float result = sum / count;
+            sum = 0; count = 0; start = now;
+            return result;
+
+  - platform: copy
+    source_id: raw_power
+    id: power
+    internal: true
+    filters:
+      - throttle_average: ${throttle_average}
+
+  - platform: copy
+    source_id: raw_power
+    name: "Power"
+    filters:
+      - lambda: |-
+          static uint32_t start = 0;
+          static double sum = 0;
+          static uint32_t count = 0;
+          static bool initialized = false;
+          if (!std::isfinite(x)) return {};
+          const uint32_t now = millis();
+          if (!initialized) { initialized = true; start = now; return x; }
+          sum += x;
+          count++;
+          const float setting = id(sampling_interval).state;
+          const uint32_t period = (std::isfinite(setting) ? setting : 5.0f) * 1000;
+          if (uint32_t(now - start) < period) return {};
+          const float result = sum / count;
+          sum = 0; count = 0; start = now;
+          return result;
+
+  # The HLW8032 has no energy counter, so energy is integrated from power on the plug.
+  - platform: integration
+    name: "Energy"
+    sensor: power
+    time_unit: h
+    integration_method: trapezoid
+    restore: true
+    unit_of_measurement: Wh
+    device_class: energy
+    state_class: total_increasing
+    accuracy_decimals: 1
+
+  - platform: total_daily_energy
+    name: "Energy (Daily)"
+    device_class: energy
+    power_id: power
+    filters:
+      - multiply: 0.001
+    unit_of_measurement: kWh
+
+  - platform: ntc
+    sensor: resistance_sensor
+    name: "Temperature"
+    entity_category: diagnostic
+    calibration:
+      b_constant: 3950
+      reference_resistance: 100k
+      reference_temperature: 25°C
+
+  - platform: resistance
+    id: resistance_sensor
+    sensor: adc_sensor
+    configuration: DOWNSTREAM
+    resistor: 15.8k
+
+  - platform: adc
+    id: adc_sensor
+    pin: GPIO4
+    update_interval: 30s
+    attenuation: 12db
