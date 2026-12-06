@@ -9,7 +9,7 @@ esphome:
   name: "${name}"
   friendly_name: "${friendly_name}"
   min_version: 2026.11.1
-  name_add_mac_suffix: false
+  name_add_mac_suffix: true
   project:
     name: localbytes.plug32
     version: "0.2.0"
@@ -22,11 +22,13 @@ esp32:
 
 external_components:
   - source:
-      type: local
+      type: git
+      url: https://github.com/LocalBytes/esphome-localbytes-plug32.git
+      ref: main
       path: components
     components:
-     - hlw8032 # ESPHome@dev + components/hlw8032.patch
-
+      - hlw8032
+      
 web_server:
   version: 3
   js_url: ""
@@ -65,10 +67,6 @@ api:
 improv_ble:
   authorizer: button_sensor
   status_indicator: wifi_led
-
-dashboard_import:
-  package_import_url: github://James00101110/esphome-localbytes-plug32/localbytes-plug32-monitor-ui.yaml@main
-  import_full_config: false
 
 wifi:
   reboot_timeout: 0s
@@ -171,7 +169,7 @@ binary_sensor:
       number: GPIO19
       mode: INPUT_PULLUP
       inverted: true
-    name: "Button"
+    internal: true
 
   - platform: status
     name: "Server Status"
@@ -347,3 +345,4 @@ sensor:
     pin: GPIO4
     update_interval: 30s
     attenuation: 12db
+
