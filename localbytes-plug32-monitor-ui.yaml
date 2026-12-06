@@ -42,11 +42,6 @@ web_server:
 
 logger:
 
-ota:
-  - platform: esphome
-    allow_partition_access: false
-    password: !secret plug32_ota_password
-
 api:
   encryption:
     key: !secret plug32_api_key
