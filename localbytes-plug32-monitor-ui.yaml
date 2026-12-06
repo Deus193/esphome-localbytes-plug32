@@ -346,3 +346,56 @@ sensor:
     update_interval: 30s
     attenuation: 12db
 
+# Manual firmware release check only; never downloads or installs firmware.
+http_request:
+  verify_ssl: true
+  timeout: 10s
+
+text_sensor:
+  - platform: template
+    name: "Firmware Update Status"
+    id: firmware_update_status
+    entity_category: diagnostic
+    update_interval: never
+
+button:
+  - platform: template
+    name: "Check for Firmware Updates"
+    entity_category: diagnostic
+    on_press:
+      - script.execute: check_firmware_release
+
+script:
+  - id: check_firmware_release
+    mode: single
+    then:
+      - text_sensor.template.publish:
+          id: firmware_update_status
+          state: "Checking GitHub..."
+      - http_request.get:
+          url: https://raw.githubusercontent.com/James00101110/esphome-localbytes-plug32/main/manifest.json
+          capture_response: true
+          max_response_buffer_size: 1024
+          on_response:
+            then:
+              - lambda: |-
+                  if (response->status_code != 200) {
+                    id(firmware_update_status).publish_state("GitHub HTTP " + std::to_string(response->status_code));
+                    return;
+                  }
+                  std::string version;
+                  bool valid = json::parse_json(body, [&](JsonObject root) -> bool {
+                    if (!root["version"].is<const char *>()) return false;
+                    version = root["version"].as<const char *>();
+                    return !version.empty() && version.size() <= 32;
+                  });
+                  if (!valid) {
+                    id(firmware_update_status).publish_state("Invalid release manifest");
+                    return;
+                  }
+                  id(firmware_update_status).publish_state(version == "0.31" ? "Up to date (0.31)" : "GitHub version: " + version + " (installed: 0.31)");
+          on_error:
+            then:
+              - text_sensor.template.publish:
+                  id: firmware_update_status
+                  state: "GitHub check failed"
