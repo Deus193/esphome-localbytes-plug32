@@ -1,0 +1,5 @@
+{
+  "version": "0.31",
+  "channel": "main",
+  "notes": "Manual version check only; no OTA binary or automatic installation. Version matches the existing checker; not a qualified release."
+}
