@@ -1,0 +1,21 @@
+name: Plug32 authentication host tests
+on:
+  push:
+    branches: [development]
+    paths:
+      - 'auth/**'
+      - 'components/plug32_auth/**'
+      - '.github/workflows/plug32-auth-development.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  host-tests:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Run local policy tests with synthetic credentials
+        run: bash auth/tests/run.sh
