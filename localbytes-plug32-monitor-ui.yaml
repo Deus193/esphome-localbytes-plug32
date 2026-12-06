@@ -368,7 +368,7 @@ script:
           id: firmware_update_status
           state: "Checking GitHub..."
       - http_request.get:
-          url: https://raw.githubusercontent.com/James00101110/esphome-localbytes-plug32/main/manifest.json
+          url: https://raw.githubusercontent.com/Deus193/esphome-localbytes-plug32/main/manifest.json
           capture_response: true
           max_response_buffer_size: 1024
           on_response:
