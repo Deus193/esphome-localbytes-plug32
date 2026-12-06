@@ -9,7 +9,7 @@ esphome:
   name: "${name}"
   friendly_name: "${friendly_name}"
   min_version: 2026.11.1
-  name_add_mac_suffix: true
+  name_add_mac_suffix: false
   project:
     name: localbytes.plug32
     version: "0.2.0"
