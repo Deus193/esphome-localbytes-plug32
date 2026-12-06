@@ -3,6 +3,7 @@ on:
   push:
     branches: [development]
     paths:
+      - 'localbytes-plug32-monitor-ui.yaml'
       - 'auth/**'
       - 'components/plug32_auth/**'
       - '.github/workflows/plug32-auth-development.yml'
