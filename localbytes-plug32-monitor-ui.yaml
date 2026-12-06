@@ -66,6 +66,10 @@ improv_ble:
   authorizer: button_sensor
   status_indicator: wifi_led
 
+dashboard_import:
+  package_import_url: github://James00101110/esphome-localbytes-plug32/localbytes-plug32-monitor-ui.yaml@main
+  import_full_config: false
+
 wifi:
   reboot_timeout: 0s
   ap:
