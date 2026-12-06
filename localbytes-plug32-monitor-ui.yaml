@@ -399,6 +399,7 @@ script:
                         ++index;
                         digits = 0;
                       } else if (c >= '0' && c <= '9') {
+                        if (digits && parts[index] == 0) return false;
                         if (++digits > 6) return false;
                         parts[index] = parts[index] * 10 + (c - '0');
                       } else return false;
