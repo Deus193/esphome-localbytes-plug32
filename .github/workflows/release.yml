@@ -14,7 +14,7 @@ concurrency:
 
 jobs:
   publish-manifest:
-    if: github.repository == 'James00101110/esphome-localbytes-plug32' && (github.event_name == 'workflow_dispatch' || github.event.release.prerelease == false)
+    if: github.repository == 'Deus193/esphome-localbytes-plug32' && (github.event_name == 'workflow_dispatch' || github.event.release.prerelease == false)
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
